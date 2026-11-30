@@ -42,7 +42,7 @@ import numpy as np
 
 import config as cfg
 import medir_rajadas as mr
-from validar_desenho_local import estado_da_captura, ler_log
+from validar_desenho_local import estado_da_captura, ler_captura, ler_log
 from jogo_local import fisica as fis
 from jogo_local.jogo import Rodada
 
@@ -53,7 +53,7 @@ TESTE_DESDE = 41  # turnos >= isto (captura_analise_2) são teste
 def tela_antes(rajada: Path) -> np.ndarray:
     t = mr.turno_de(rajada)
     q = [p for p in rajada.parent.glob(f"tela_*t{t:03d}.png") if "rajada" not in p.name][0]
-    return cv2.imread(str(q))
+    return ler_captura(q)
 
 
 def previsao_local(tela, rajada, partida, ang, bolas, ticks):

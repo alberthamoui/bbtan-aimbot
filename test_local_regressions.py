@@ -14,6 +14,7 @@ from jogo_local.fisica import angulo_aleatorio_pra_cima
 from jogo_local.gerador import Gerador
 from jogo_local.jogo import Jogo
 from tools import analisar_capturas as ac, estatisticas_fileiras as stats
+from tools import validar_desenho_local as validacao
 
 
 class LocalGameTest(unittest.TestCase):
@@ -74,3 +75,20 @@ class RowStatisticsTest(unittest.TestCase):
                 with self.assertRaisesRegex(SystemExit, "fileiras.json preservado"):
                     stats.main()
             self.assertEqual(saida.read_text(encoding="utf-8"), "dados anteriores")
+
+
+class CaptureAlignmentTest(unittest.TestCase):
+    def test_board_only_capture_is_aligned_to_reference_margins(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "tela_t001.png"
+            w, h = validacao.GW, validacao.GH
+            x, y = validacao.BX, validacao.BY
+            frame = np.zeros((h, w, 3), dtype=np.uint8)
+            frame[0, 0], frame[-1, -1] = (10, 20, 30), (40, 50, 60)
+            cv2.imwrite(str(path), frame)
+            regiao = dict(left=1, top=2, width=w, height=h)
+            path.with_name("regioes.json").write_text(
+                json.dumps({"GAME_REGION": regiao, path.name: regiao}), encoding="utf-8"
+            )
+            img = validacao.ler_captura(path)
+            np.testing.assert_array_equal(img[y : y + h, x : x + w], frame)
