@@ -4,7 +4,7 @@ bot), como referência para montar a versão local do BBTAN.
 
 Dois jeitos de usar:
 
-1. Manual (você joga com o mouse): este script fica escutando teclas globais
+1. Manual no Windows (você joga com o mouse): este script fica escutando teclas globais
    (funciona com o foco no emulador):
 
      F8   captura única: a janela do jogo inteira (tabuleiro + HUD de cima e
@@ -174,6 +174,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--segundos", type=float, default=4.0, help="duração da rajada do F9 (padrão 4)")
     args = ap.parse_args()
+    if sys.platform != "win32":
+        ap.error("a captura manual com F8/F9/F10 requer Windows; use main.py --referencia para capturar pelo bot")
 
     pasta = PASTA_BASE / datetime.now().strftime("%Y%m%d_%H%M%S")
     pasta.mkdir(parents=True)

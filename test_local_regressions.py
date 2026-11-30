@@ -1,8 +1,10 @@
 import csv
+import io
 import json
 import random
 import tempfile
 import unittest
+from contextlib import redirect_stderr
 from pathlib import Path
 from unittest.mock import patch
 
@@ -14,6 +16,7 @@ from jogo_local.fisica import angulo_aleatorio_pra_cima
 from jogo_local.gerador import Gerador
 from jogo_local.jogo import Jogo
 from tools import analisar_capturas as ac, estatisticas_fileiras as stats
+from tools import capturar_jogo as captura
 from tools import validar_desenho_local as validacao
 
 
@@ -92,3 +95,16 @@ class CaptureAlignmentTest(unittest.TestCase):
             )
             img = validacao.ler_captura(path)
             np.testing.assert_array_equal(img[y : y + h, x : x + w], frame)
+
+    def test_manual_capture_reports_windows_requirement_before_creating_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            destino = Path(tmp) / "capturas"
+            erro = io.StringIO()
+            with (patch.object(captura, "PASTA_BASE", destino),
+                  patch.object(captura.sys, "argv", ["capturar_jogo.py"]),
+                  patch.object(captura.sys, "platform", "linux"),
+                  redirect_stderr(erro), self.assertRaises(SystemExit) as saida):
+                captura.main()
+            self.assertEqual(saida.exception.code, 2)
+            self.assertIn("requer Windows", erro.getvalue())
+            self.assertFalse(destino.exists())

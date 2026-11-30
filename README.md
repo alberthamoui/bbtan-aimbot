@@ -188,7 +188,7 @@ O jogo local foi montado e e validado a partir de capturas do jogo real:
 ```bash
 python main.py --referencia                   # joga e grava a cada turno
 python main.py --referencia --rajada-cada 2   # grava a rodada inteira a cada 2 turnos (padrao 5)
-python tools/capturar_jogo.py                 # manual: F8 tela, F9 rajada de 4 s, F10 sai
+python tools/capturar_jogo.py                 # manual (Windows): F8 tela, F9 rajada de 4 s, F10 sai
 ```
 
 Com `--referencia`, cada partida vai pra `logs/captura_analise_N/` e a subpasta
