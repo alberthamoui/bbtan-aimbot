@@ -18,6 +18,7 @@ from typing import Dict, Optional
 import cv2
 import numpy as np
 
+import config as cfg
 from jogo_local import geometria as geo
 from jogo_local.estado import Bloco, Estado
 
@@ -77,20 +78,31 @@ def cor_bloco(hp: int, hp_base: int):
     return DEGRADE[-1][1]
 
 
+def _redimensionar(img: np.ndarray, altura: Optional[int] = None) -> np.ndarray:
+    if cfg.ESCALA == 1:
+        return img
+    h, w = img.shape[:2]
+    interpolacao = cv2.INTER_AREA if cfg.ESCALA < 1 else cv2.INTER_LINEAR
+    return cv2.resize(img, (max(1, cfg.px(w)), max(1, cfg.px(h) if altura is None else altura)), interpolation=interpolacao)
+
+
 def _ler_alfa(p: Path) -> np.ndarray:
-    return cv2.imread(str(p), cv2.IMREAD_GRAYSCALE).astype(np.float32) / 255.0
+    return _redimensionar(cv2.imread(str(p), cv2.IMREAD_GRAYSCALE)).astype(np.float32) / 255.0
 
 
 def _ler_rgba(p: Path):
-    im = cv2.imread(str(p), cv2.IMREAD_UNCHANGED)
+    im = _redimensionar(cv2.imread(str(p), cv2.IMREAD_UNCHANGED))
     return im[..., :3].astype(np.float32), im[..., 3].astype(np.float32) / 255.0
 
 
 class Desenhista:
     def __init__(self, pasta: Path = PASTA_ASSETS):
         self.m = json.load(open(pasta / "assets.json", encoding="utf-8"))
-        self.fundo = cv2.imread(str(pasta / "fundo.png"))
-        self.barra_rodada = cv2.imread(str(pasta / "barra_rodada.png"))
+        self.fundo = _redimensionar(cv2.imread(str(pasta / "fundo.png")))
+        self.y_barra = cfg.px(self.m["y_barra_rodada"])
+        self.barra_rodada = _redimensionar(
+            cv2.imread(str(pasta / "barra_rodada.png")), self.fundo.shape[0] - self.y_barra,
+        )
         self.robo = _ler_rgba(pasta / "robo.png")
         self.bola = _ler_rgba(pasta / "bola.png")
         self.pu: Dict[str, tuple] = {}
@@ -102,8 +114,8 @@ class Desenhista:
         self.g_linha = {d: _ler_alfa(pasta / f"linha_{d}.png") for d in self.m["glifos_linha"]}
         self.g_cont = {d: _ler_alfa(pasta / f"contador_{d}.png") for d in self.m["glifos_contador"]}
         self.icone = {n: _ler_alfa(pasta / f"icone_{n}.png") for n in self.m["icones"]}
-        self.bx = self.m["janela"]["tabuleiro_x"]
-        self.by = self.m["janela"]["tabuleiro_y"]
+        self.bx = cfg.px(self.m["janela"]["tabuleiro_x"])
+        self.by = cfg.px(self.m["janela"]["tabuleiro_y"])
         self.cor_fundo = np.array(self.m["cor_fundo_bgr"], np.float32)
 
     # ── primitivas ──────────────────────────────────────────────────────────
@@ -133,11 +145,12 @@ class Desenhista:
         gs = [glifos[c] for c in txt if c in glifos]
         if not gs:
             return
-        larg = sum(g.shape[1] - 2 for g in gs) + vao * (len(gs) - 1)
+        margem = cfg.px(1)
+        larg = sum(g.shape[1] - 2 * margem for g in gs) + vao * (len(gs) - 1)
         x = x_centro - larg / 2
         for g in gs:
-            self._misturar(img, int(round(x)) - 1, int(round(y_topo)) - 1, cor, g)
-            x += g.shape[1] - 2 + vao
+            self._misturar(img, int(round(x)) - margem, int(round(y_topo)) - margem, cor, g)
+            x += g.shape[1] - 2 * margem + vao
 
     # ── elementos ───────────────────────────────────────────────────────────
     def _bloco(self, img, b: Bloco) -> None:
@@ -161,22 +174,22 @@ class Desenhista:
         else:
             pontos = [tl, tr, br, bl]
         ix, iy = int(np.floor(x0)), int(np.floor(y0))
-        w, h = int(np.ceil(lx)) + 3, int(np.ceil(ly)) + 3
+        margem = max(1, cfg.px(3))
+        w, h = int(np.ceil(lx)) + 2 * margem, int(np.ceil(ly)) + 2 * margem
         # contorno preto: a mesma forma ampliada CONTORNO px pra todos os lados,
         # por baixo do preenchimento (ajustado nos perfis dos vãos entre blocos
         # vizinhos: pixel escuro dos dois lados do vão).
         # antigo: sombra = mesma forma deslocada SOMBRA pra baixo/direita
-        ix, iy = ix - 2, iy - 2
-        w, h = w + 3, h + 3
+        ix, iy = ix - cfg.px(2), iy - cfg.px(2)
         if BORDA_ESTILO == "contorno":
-            borda = _ampliar(pontos, CONTORNO)
+            borda = _ampliar(pontos, CONTORNO * cfg.ESCALA)
         else:
-            borda = [(px + SOMBRA[0], py + SOMBRA[1]) for px, py in pontos]
+            borda = [(px + SOMBRA[0] * cfg.ESCALA, py + SOMBRA[1] * cfg.ESCALA) for px, py in pontos]
         self._misturar(img, ix, iy, (0, 0, 0), self._cobertura(borda, ix, iy, w, h))
         self._misturar(img, ix, iy, cor, self._cobertura(pontos, ix, iy, w, h))
 
         # ícones no canto superior direito (antes do número, como no jogo)
-        k, fora = self.m["icone_lado"], self.m["icone_fora"]
+        k, fora = cfg.px(self.m["icone_lado"]), cfg.px(self.m["icone_fora"])
         xi, yi = int(round(x0 + lado)) + fora - k, int(round(y0)) - fora
         if b.divisor:
             # antigo: recorte médio (icone_divisor*.png) — a mediana de posições
@@ -184,9 +197,9 @@ class Desenhista:
             # número (o OCR lia 44 como 47). Agora desenhado com a geometria medida.
             mx0, my0, mx1, my1 = (cx0 + geo.DIV_MINI[0], cy0 + geo.DIV_MINI[1], cx0 + geo.DIV_MINI[2], cy0 + geo.DIV_MINI[3])
             mini = [(mx0, my0), (mx1, my0), (mx1, my1), (mx0, my1)]
-            ix2, iy2 = int(np.floor(mx0)) - 1, int(np.floor(my0)) - 1
-            w2, h2 = int(np.ceil(mx1 - mx0)) + 4, int(np.ceil(my1 - my0)) + 4
-            sombra2 = [(px + SOMBRA[0], py + SOMBRA[1]) for px, py in mini]
+            ix2, iy2 = int(np.floor(mx0)) - cfg.px(1), int(np.floor(my0)) - cfg.px(1)
+            w2, h2 = int(np.ceil(mx1 - mx0)) + max(1, cfg.px(4)), int(np.ceil(my1 - my0)) + max(1, cfg.px(4))
+            sombra2 = [(px + SOMBRA[0] * cfg.ESCALA, py + SOMBRA[1] * cfg.ESCALA) for px, py in mini]
             self._misturar(img, ix2, iy2, (0, 0, 0), self._cobertura(sombra2, ix2, iy2, w2, h2))
             self._misturar(img, ix2, iy2, cor, self._cobertura(mini, ix2, iy2, w2, h2))
             e = geo.DIV_CONTORNO
@@ -200,12 +213,12 @@ class Desenhista:
 
         txt = str(b.hp)
         if b.tipo.startswith("T"):
-            cx = x0 + geo.TRI_TEXTO_CX[b.tipo[2]]
-            topo = y0 + geo.TRI_TEXTO_Y[b.tipo[1]]
+            cx = x0 + geo.TRI_TEXTO_CX[b.tipo[2]] * cfg.ESCALA
+            topo = y0 + geo.TRI_TEXTO_Y[b.tipo[1]] * cfg.ESCALA
         else:
             cx = x0 + lx / 2
-            topo = y0 + ly / 2 + geo.HP_DY_CENTRO - geo.HP_ALTURA / 2
-        self._texto(img, self.g_hp, txt, cx, topo, self.m["hp_vao"], (0, 0, 0))
+            topo = y0 + ly / 2 + (geo.HP_DY_CENTRO - geo.HP_ALTURA / 2) * cfg.ESCALA
+        self._texto(img, self.g_hp, txt, cx, topo, self.m["hp_vao"] * cfg.ESCALA, (0, 0, 0))
 
     def _powerup(self, img, p) -> None:
         if p.tipo not in self.pu:
@@ -218,14 +231,14 @@ class Desenhista:
     def _robo(self, img, est: Estado) -> None:
         cor, a = self.robo
         x = est.robo_x if est.robo_x is not None else est.bola_x
-        ox, oy = self.m["robo_offset"]
+        ox, oy = map(cfg.px, self.m["robo_offset"])
         self._misturar(img, int(round(self.bx + x)) + ox, int(round(self.by + geo.BOLA_Y)) + oy, cor, a)
         if not est.em_rodada:
-            dx, dy = self.m["contador_offset"]
+            dx, dy = map(cfg.px, self.m["contador_offset"])
             txt = "x" + str(est.bolas)
             # o offset é do canto do "x"; _texto centraliza, então converte
             gs = [self.g_cont[c] for c in txt if c in self.g_cont]
-            larg = sum(g.shape[1] - 2 for g in gs) + self.m["contador_vao"] * (len(gs) - 1)
+            larg = sum(g.shape[1] - 2 * cfg.px(1) for g in gs) + self.m["contador_vao"] * cfg.ESCALA * (len(gs) - 1)
             x_txt = self.bx + est.bola_x + dx + larg / 2
             # topo: o offset vertical é dos dígitos; o "x" é mais baixo, alinhado pela base
             y_txt = self.by + geo.BOLA_Y + dy
@@ -233,23 +246,25 @@ class Desenhista:
 
     def _texto_contador(self, img, txt, x_centro, y_topo_digitos) -> None:
         gs = [(c, self.g_cont[c]) for c in txt if c in self.g_cont]
-        larg = sum(g.shape[1] - 2 for _, g in gs) + self.m["contador_vao"] * (len(gs) - 1)
-        base = y_topo_digitos + (self.g_cont["0"].shape[0] - 2)  # linha de base dos dígitos
+        margem = cfg.px(1)
+        vao = self.m["contador_vao"] * cfg.ESCALA
+        larg = sum(g.shape[1] - 2 * margem for _, g in gs) + vao * (len(gs) - 1)
+        base = y_topo_digitos + (self.g_cont["0"].shape[0] - 2 * margem)  # linha de base dos dígitos
         x = x_centro - larg / 2
         for c, g in gs:
-            topo = base - (g.shape[0] - 2)
-            self._misturar(img, int(round(x)) - 1, int(round(topo)) - 1, (255, 255, 255), g)
-            x += g.shape[1] - 2 + self.m["contador_vao"]
+            topo = base - (g.shape[0] - 2 * margem)
+            self._misturar(img, int(round(x)) - margem, int(round(topo)) - margem, (255, 255, 255), g)
+            x += g.shape[1] - 2 * margem + vao
 
     # ── tela inteira ────────────────────────────────────────────────────────
     def desenhar(self, est: Estado) -> np.ndarray:
         img = self.fundo.copy()
         if est.em_rodada:
-            y = self.m["y_barra_rodada"]
-            img[y : y + self.barra_rodada.shape[0]] = self.barra_rodada
+            img[self.y_barra : self.y_barra + self.barra_rodada.shape[0]] = self.barra_rodada
         self._texto(
             img, self.g_linha, str(est.rodada),
-            self.bx + self.m["linha_centro_x"], self.by + self.m["linha_topo_y"], 7.0, (255, 255, 255),
+            self.bx + self.m["linha_centro_x"] * cfg.ESCALA, self.by + self.m["linha_topo_y"] * cfg.ESCALA,
+            7.0 * cfg.ESCALA, (255, 255, 255),
         )
         for b in est.blocos:
             self._bloco(img, b)
@@ -258,7 +273,7 @@ class Desenhista:
         if est.mostrar_robo:
             self._robo(img, est)
         cor, a = self.bola
-        ox, oy = self.m["bola_offset"]
+        ox, oy = map(cfg.px, self.m["bola_offset"])
         for x, y in est.bolas_voando:
             self._misturar(img, int(round(self.bx + x)) + ox, int(round(self.by + y)) + oy, cor, a)
         if est.game_over:
