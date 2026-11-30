@@ -21,6 +21,9 @@ import sys
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
+sys.path.append(str(RAIZ))
+from jogo_local.gerador import MIN_FILEIRAS_FAIXA
+
 SAIDA = RAIZ / "jogo_local" / "assets" / "fileiras.json"
 
 
@@ -63,6 +66,8 @@ def main():
             for t in extras:
                 f["extras"][t] += 1
                 primeira["pu " + t] = min(primeira.get("pu " + t, rod), rod)
+    if not any(f["linhas"] >= MIN_FILEIRAS_FAIXA for f in faixas.values()):
+        sys.exit(f"nenhuma faixa tem pelo menos {MIN_FILEIRAS_FAIXA} fileiras; {SAIDA.name} preservado")
     saida = {
         "fonte": [str(a.relative_to(RAIZ)).replace("\\", "/") for a in arquivos],
         "faixas": [

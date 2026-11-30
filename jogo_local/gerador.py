@@ -30,6 +30,8 @@ class Gerador:
         self.rng = rng or random.Random()
         self.dados = json.loads(arquivo.read_text(encoding="utf-8"))
         self.faixas = [f for f in self.dados["faixas"] if f["linhas"] >= MIN_FILEIRAS_FAIXA]
+        if not self.faixas:
+            raise ValueError(f"{arquivo}: nenhuma faixa tem pelo menos {MIN_FILEIRAS_FAIXA} fileiras")
         self.primeira = self.dados["primeira_rodada"]
         self.orient = self.dados["orientacoes"]
         self.proxima_corrente = 1

@@ -1,10 +1,15 @@
+import csv
 import random
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 from jogo_local.estado import Bloco, Estado, celulas_de
 from jogo_local.fisica import angulo_aleatorio_pra_cima
 from jogo_local.gerador import Gerador
 from jogo_local.jogo import Jogo
+from tools import estatisticas_fileiras as stats
 
 
 class LocalGameTest(unittest.TestCase):
@@ -27,3 +32,19 @@ class LocalGameTest(unittest.TestCase):
         a.novo_jogo()
         b.novo_jogo()
         self.assertEqual(a.est, b.est)
+
+
+class RowStatisticsTest(unittest.TestCase):
+    def test_short_session_does_not_overwrite_statistics(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            captura = root / "logs" / "captura_analise_1"
+            captura.mkdir(parents=True)
+            with (captura / "analise_rodadas.csv").open("w", newline="") as arq:
+                csv.writer(arq).writerows([["rodada", "novos", "pu_novos"], [1, "[]", "[]"]])
+            saida = root / "fileiras.json"
+            saida.write_text("dados anteriores", encoding="utf-8")
+            with patch.multiple(stats, RAIZ=root, SAIDA=saida):
+                with self.assertRaisesRegex(SystemExit, "fileiras.json preservado"):
+                    stats.main()
+            self.assertEqual(saida.read_text(encoding="utf-8"), "dados anteriores")
