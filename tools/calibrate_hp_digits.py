@@ -10,10 +10,10 @@ Painel:
   [TEXT MASK]   text_mask do bloco inteiro (saída de _get_block_text_mask)
   [ORIGINAL]    BGR só do componente atual
   [MASK]        mask binária só do componente
-  [PREVIEW]     como o template ficará salvo (altura 28px, binarizado)
+  [PREVIEW]     como o template ficará salvo (altura 20px, binarizado)
 
 Auto-sugere o dígito via matching contra os templates já salvos em
-templates/digits/ (compartilhado com calibrate_digits.py).
+templates/hp_digits/ (usados pelo OCR de HP em vision.py).
 
 Controles:
   0-9   salva componente como template do dígito
@@ -38,17 +38,19 @@ import numpy as np
 import mss
 import config as cfg
 from vision import (
-    _match_digit,
-    _load_digit_templates,
-    _DIGIT_TEMPLATES,
+    _HP_DIGITS_DIR,
+    _HP_DIGIT_H,
+    _HP_DIGIT_TEMPLATES,
     _get_block_text_mask,
+    _load_hp_digit_templates,
+    _match_hp_digit,
     detect_blocks,
 )
 
-TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "templates" / "digits"
+TEMPLATES_DIR = _HP_DIGITS_DIR
 TEMPLATES_DIR.mkdir(parents=True, exist_ok=True)
 
-DIGIT_H = 28
+DIGIT_H = _HP_DIGIT_H
 WIN_NAME = "Calibrar: Templates de digitos (HP)"
 
 CELL_W = 200
@@ -143,9 +145,10 @@ def make_preview(crop_mask: np.ndarray) -> np.ndarray:
 
 def save_template(digit: str, crop_mask: np.ndarray):
     preview = make_preview(crop_mask)
+    TEMPLATES_DIR.mkdir(parents=True, exist_ok=True)
     path = TEMPLATES_DIR / f"{digit}.png"
     cv2.imwrite(str(path), preview)
-    _DIGIT_TEMPLATES[digit] = preview
+    _HP_DIGIT_TEMPLATES[digit] = preview
     return path, preview.shape[1]
 
 
@@ -153,21 +156,21 @@ def delete_template(digit: str) -> bool:
     path = TEMPLATES_DIR / f"{digit}.png"
     if path.exists():
         path.unlink()
-        _DIGIT_TEMPLATES.pop(digit, None)
+        _HP_DIGIT_TEMPLATES.pop(digit, None)
         return True
     return False
 
 
 def suggest_digit(crop_mask: np.ndarray):
-    if not _DIGIT_TEMPLATES:
+    if not _HP_DIGIT_TEMPLATES:
         return None
-    return _match_digit(crop_mask)
+    return _match_hp_digit(crop_mask)
 
 
 def load_saved_state() -> dict:
     saved = {}
     for p in TEMPLATES_DIR.glob("*.png"):
-        if p.stem.isdigit():
+        if len(p.stem) == 1 and p.stem.isdigit():
             img = cv2.imread(str(p), cv2.IMREAD_GRAYSCALE)
             if img is not None and img.size > 10:
                 saved[p.stem] = True
@@ -443,7 +446,7 @@ def main():
         "Janela: 0-9 salva, X pula, B volta, N prox bloco, D deleta, R recaptura, Q sai\n"
     )
 
-    _load_digit_templates()
+    _load_hp_digit_templates()
     saved = load_saved_state()
 
     frame = capture_frame()

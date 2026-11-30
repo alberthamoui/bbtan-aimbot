@@ -486,6 +486,7 @@ def _get_triangle_orientation(raw_roi: np.ndarray) -> TriangleOrientation:
 
 _HP_DIGIT_TEMPLATES: dict = {}
 _HP_DIGIT_H = 20
+_HP_DIGITS_DIR = Path(__file__).resolve().parent / "templates" / "hp_digits"
 
 
 def _load_hp_digit_templates():
@@ -495,10 +496,9 @@ def _load_hp_digit_templates():
     # templates/hp_digits/<digito>.png (20px, consolidados via
     # consolidate_hp_templates.py a partir das amostras <digito>_<timestamp>.png).
     # Filtra apenas arquivos com nome de 1 caractere, ignorando as amostras brutas.
-    digits_dir = Path(__file__).resolve().parent / "templates" / "hp_digits"
-    if not digits_dir.exists():
+    if not _HP_DIGITS_DIR.exists():
         return
-    for p in digits_dir.glob("*.png"):
+    for p in _HP_DIGITS_DIR.glob("*.png"):
         digit = p.stem
         if len(digit) != 1 or not digit.isdigit():
             continue
@@ -1048,7 +1048,7 @@ def detect_blocks(frame: np.ndarray) -> List[Block]:
     _MARGIN = cfg.BLOCK_EDGE_MARGIN
 
     # HP do bloco: leitura direta do número escrito dentro,
-    # via template matching contra templates/digits/ (fundo preto, dígito branco).
+    # via template matching contra templates/hp_digits/ (fundo preto, dígito branco).
     # Retorna (hp, text_mask) — a máscara é guardada em Block.hp_mask p/ debug.
     # is_tri=True ativa dilatação do hull pra triângulos (evita cortar texto na hipotenusa).
     def _hp(bx, by, bw, bh, row=-1, col=-1, is_tri=False, is_2x2=False):
