@@ -10,8 +10,8 @@ Roda apenas scan_game() em loop continuo e exibe o que esta sendo detectado:
 Nao executa fisica, simulacao, nem acoes no mouse.
 
 Uso:
-  python main_vision.py          -> Roda o loop de visao
-  python main_vision.py --delay  -> Delay inicial antes de comecar (default: 1s)
+  python -m tools.diagnostics.main_vision
+  python -m tools.diagnostics.main_vision --delay 3
 """
 
 import argparse

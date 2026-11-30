@@ -224,3 +224,20 @@ python tools/medir_rajadas.py --rebotes    # velocidade, paredes e contato com o
 | `log_turno.py` | log e imagens de cada turno |
 | `jogo_local/` | o jogo local: `desenho.py` (tela), `fisica.py` e `jogo.py` (regras), `gerador.py` (fileiras novas), `tempo_real.py` e `relogio.py` (relogio), `backend.py` (ligacao com o `tela.py`) |
 | `tools/` | calibracao, capturas, validacao do jogo local e janelas de debug |
+| `tools/diagnostics/` | comandos de diagnostico da visao, grade e trajetorias |
+| `tests/` | testes automatizados do jogo local e das ferramentas |
+
+Rode os diagnosticos a partir da raiz com `python -m tools.diagnostics.<nome>`:
+
+| Nome | O que mostra |
+|---|---|
+| `imagem` | print com as regioes da calibracao (`python imagem.py` continua funcionando) |
+| `desenhar_caminho` | print com a melhor trajetoria simulada |
+| `main_vision` | loop de leitura do tabuleiro sem disparar |
+| `monitor` | monitor ao vivo com deteccao e simulacao |
+| `debug_view` | trajetoria simulada sobre a captura |
+| `grid_diagnostic` | grade e blocos detectados na captura |
+| `snapshot` | visao e simulacao de um turno (`--save` grava os PNGs) |
+
+Para verificar uma instalacao do Tesseract manualmente, use
+`python tools/diagnosticar_tesseract.py`.

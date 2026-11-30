@@ -11,9 +11,9 @@ O nº de bolas vem do contador da tela ("x14"), lido pelo mesmo OCR do bot.
 Use --balls pra forçar outro valor.
 
 Uso:
-  python desenhar_caminho.py               -> print + caminho, na hora
-  python desenhar_caminho.py --delay 3     -> espera 3s antes (pra focar o jogo)
-  python desenhar_caminho.py --balls 12    -> simula com 12 bolas
+  python -m tools.diagnostics.desenhar_caminho
+  python -m tools.diagnostics.desenhar_caminho --delay 3
+  python -m tools.diagnostics.desenhar_caminho --balls 12
 """
 
 import argparse
@@ -28,7 +28,7 @@ import config as cfg
 from vision import BlockType, scan_game
 from physics import find_best_angle
 
-SAIDA = Path(__file__).resolve().parent / "prints"
+SAIDA = Path(__file__).resolve().parents[2] / "prints"
 
 COR_CAMINHO = (0, 200, 255)  # laranja
 COR_COLISAO = (0, 0, 255)  # vermelho

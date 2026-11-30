@@ -9,6 +9,7 @@ plano_melhorias.md
 brag-output/
 
 # Python
+.venv/
 __pycache__/
 *.pyc
 *.pyo
@@ -23,13 +24,18 @@ historico_local.txt
 
 # Imagens temporarias / screenshots de debug
 image.png
-tools/grid_diagnostic.png
+tools/diagnostics/grid_diagnostic.png
 tools/screenshot.png
+snapshot_combined.png
+snapshot_raw.png
+snapshot_masks.png
+snapshot_detections.png
+snapshot_simulation.png
 
 # Notebooks (scratch)
 tools/test.ipynb
 
-# Prints com o caminho ideal gerados por desenhar_caminho.py
+# Prints dos diagnosticos de calibracao e de caminho
 prints/
 
 # Gravacoes de tela (o GIF convertido fica em docs/demo.gif)

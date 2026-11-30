@@ -8,10 +8,10 @@ Atualiza continuamente mostrando:
   - Stats no overlay
 
 Uso:
-  python monitor.py
-  python monitor.py --balls 5
-  python monitor.py --fps 10       (mais rápido)
-  python monitor.py --no-sim       (só detecção, sem simulação)
+  python -m tools.diagnostics.monitor
+  python -m tools.diagnostics.monitor --balls 5
+  python -m tools.diagnostics.monitor --fps 10
+  python -m tools.diagnostics.monitor --no-sim
 """
 
 import argparse

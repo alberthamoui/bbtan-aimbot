@@ -3,17 +3,14 @@ debug_view.py — Visualização da trajetória simulada sobre o frame do jogo.
 
 Útil para calibrar e verificar se a detecção e simulação estão funcionando.
 Roda em modo standalone: captura, simula, desenha e mostra.
+
+Uso: python -m tools.diagnostics.debug_view
 """
 
-import sys
-from pathlib import Path
 from typing import List, Tuple
 
 import cv2
 import numpy as np
-
-if not __package__:
-    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import config as cfg
 from vision import GameState, scan_game, BlockType
