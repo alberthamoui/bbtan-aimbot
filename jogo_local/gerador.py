@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Optional
 
 from jogo_local import geometria as geo
-from jogo_local.estado import Bloco, Estado, PowerUp
+from jogo_local.estado import Bloco, Estado, PowerUp, celulas_de
 
 ARQUIVO = Path(__file__).resolve().parent / "assets" / "fileiras.json"
 MIN_FILEIRAS_FAIXA = 5
@@ -53,14 +53,18 @@ class Gerador:
         fx = self.faixa(n_rod)
         livres = list(range(geo.COLUNAS))
         self.rng.shuffle(livres)
+        ocupadas = {c for b in est.blocos for c, f in celulas_de(b) if f == 1}
+        livres = [c for c in livres if c not in ocupadas]
+        if not livres:
+            return
         extra = None
-        if self.rng.random() < fx["com_extra"] / max(1, fx["linhas"]):
+        if self.rng.random() < fx["com_extra"] / max(1, fx["linhas"]) and len(livres) > 1:
             pus = {k: v for k, v in (fx["extras"] or self.dados["faixas"][-1]["extras"]).items() if self._pode("pu " + k, n_rod)}
             if pus:
                 extra = self._sortear(pus)
         reservar = 1 + (extra is not None)  # o "+" e o extra precisam de coluna
         n = int(self._sortear(fx["n_blocos"]))
-        n = min(n, geo.COLUNAS - reservar)
+        n = min(n, len(livres) - reservar)
         tipos = {k: v for k, v in fx["tipos"].items() if self._pode(k, n_rod)}
         colocados = 0
         while colocados < n and len(livres) > reservar:

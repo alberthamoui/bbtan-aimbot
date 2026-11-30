@@ -29,7 +29,7 @@ from typing import Dict, List, Optional
 
 from jogo_local import fisica as fis
 from jogo_local import geometria as geo
-from jogo_local.estado import Bloco, Estado, PowerUp
+from jogo_local.estado import Bloco, Estado, PowerUp, celulas_de
 from jogo_local.gerador import Gerador
 
 CENTRO_X = (fis.PAREDE_ESQ + fis.PAREDE_DIR) / 2  # 1a rodada: bola no meio (225,1; medido 225,06)
@@ -38,12 +38,6 @@ ULTIMA_FILEIRA = geo.FILEIRAS - 1  # L7
 
 def centro_powerup(p: PowerUp):
     return geo.centro_celula(p.coluna, p.fileira)
-
-
-def celulas_de(b: Bloco):
-    if b.tipo == "2x2":
-        return [(b.coluna + i, b.fileira + j) for i in (0, 1) for j in (0, 1)]
-    return [(b.coluna, b.fileira)]
 
 
 class Rodada:

@@ -26,6 +26,12 @@ class Bloco:
     cor: Optional[Tuple[int, int, int]] = None  # BGR forçado (validação contra captura real)
 
 
+def celulas_de(b: Bloco):
+    if b.tipo == "2x2":
+        return [(b.coluna + i, b.fileira + j) for i in (0, 1) for j in (0, 1)]
+    return [(b.coluna, b.fileira)]
+
+
 @dataclass
 class PowerUp:
     coluna: int
