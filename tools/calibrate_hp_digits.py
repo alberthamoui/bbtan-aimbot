@@ -38,6 +38,7 @@ import numpy as np
 import mss
 import config as cfg
 from vision import (
+    BlockType,
     _HP_DIGITS_DIR,
     _HP_DIGIT_H,
     _HP_DIGIT_TEMPLATES,
@@ -75,9 +76,16 @@ def extract_components_from_blocks(frame: np.ndarray):
     components_list = []
 
     for bi, b in enumerate(blocks):
+        is_triangle = b.block_type == BlockType.TRIANGLE
+        is_2x2 = not is_triangle and (
+            b.w >= cfg.BLOCK_SIZE * 1.5 or b.h >= cfg.BLOCK_SIZE * 1.5
+        )
         # Aplica o mesmo padding interno usado em _read_hp
-        pad_x = max(2, b.w // 6)
-        pad_y = max(2, b.h // 6)
+        if is_triangle or is_2x2:
+            pad_x = pad_y = 2
+        else:
+            pad_x = max(2, b.w // 6)
+            pad_y = max(2, b.h // 6)
         x1, y1 = b.x + pad_x, b.y + pad_y
         x2, y2 = b.x + b.w - pad_x, b.y + b.h - pad_y
         if x2 <= x1 or y2 <= y1:
@@ -86,14 +94,17 @@ def extract_components_from_blocks(frame: np.ndarray):
         if roi_bgr.size == 0 or roi_bgr.shape[0] < 4 or roi_bgr.shape[1] < 4:
             continue
 
-        text_mask = _get_block_text_mask(roi_bgr)
+        text_mask = _get_block_text_mask(roi_bgr, is_triangle=is_triangle)
         if np.count_nonzero(text_mask) < 5:
             continue
 
         n_labels, _, stats, _ = cv2.connectedComponentsWithStats(
             text_mask, connectivity=8
         )
-        min_area = max(3, (x2 - x1) * (y2 - y1) // 100)
+        if is_2x2:
+            min_area = max(3, cfg.MIN_HP_DIGIT_AREA_2X2)
+        else:
+            min_area = max(3, (x2 - x1) * (y2 - y1) // 100)
 
         comps_in_block = []
         for i in range(1, n_labels):

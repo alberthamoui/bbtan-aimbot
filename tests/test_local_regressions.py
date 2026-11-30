@@ -160,3 +160,35 @@ class HpDigitCalibrationTest(unittest.TestCase):
                 self.assertTrue(calibrate_hp_digits.delete_template("7"))
                 self.assertFalse(path.exists())
                 self.assertIsNone(calibrate_hp_digits.suggest_digit(crop))
+
+    def test_triangle_extraction_matches_hp_reader_padding_and_mask(self):
+        frame = np.zeros((80, 80, 3), dtype=np.uint8)
+        frame[10:64, 10:64] = (80, 180, 240)
+        # Draw a dark stroke starting at x=14 (inside pad=2, clipped by pad=w//6=9)
+        frame[20:40, 14:22] = (10, 10, 10)
+        tri = vision.Block(
+            x=10,
+            y=10,
+            w=54,
+            h=54,
+            cx=37.0,
+            cy=37.0,
+            block_type=vision.BlockType.TRIANGLE,
+            row_index=5,
+            col_index=1,
+        )
+        with (
+            patch.object(calibrate_hp_digits, "detect_blocks", return_value=[tri]),
+            patch.object(
+                calibrate_hp_digits,
+                "_get_block_text_mask",
+                wraps=vision._get_block_text_mask,
+            ) as mask_spy,
+        ):
+            _, comps = calibrate_hp_digits.extract_components_from_blocks(frame)
+
+        mask_spy.assert_called_once()
+        self.assertTrue(mask_spy.call_args.kwargs.get("is_triangle"))
+        self.assertEqual(len(comps), 1)
+        self.assertEqual(comps[0]["roi_origin"], (2, 2))
+        self.assertEqual(comps[0]["comp_bbox"][2], 8)
