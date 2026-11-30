@@ -11,11 +11,13 @@ from unittest.mock import patch
 import cv2
 import numpy as np
 
+import vision
 from jogo_local.estado import Bloco, Estado, celulas_de
 from jogo_local.fisica import angulo_aleatorio_pra_cima
 from jogo_local.gerador import Gerador
 from jogo_local.jogo import Jogo
 from tools import analisar_capturas as ac, estatisticas_fileiras as stats
+from tools import calibrate_hp_digits
 from tools import capturar_jogo as captura
 from tools import validar_desenho_local as validacao
 
@@ -119,3 +121,74 @@ class CaptureAlignmentTest(unittest.TestCase):
             self.assertEqual(saida.exception.code, 2)
             self.assertIn("requer Windows", erro.getvalue())
             self.assertFalse(destino.exists())
+
+
+class HpDigitCalibrationTest(unittest.TestCase):
+    def test_calibration_uses_hp_digits_folder_and_height(self):
+        self.assertEqual(calibrate_hp_digits.TEMPLATES_DIR, vision._HP_DIGITS_DIR)
+        self.assertEqual(calibrate_hp_digits.TEMPLATES_DIR.name, "hp_digits")
+        self.assertEqual(calibrate_hp_digits.DIGIT_H, vision._HP_DIGIT_H)
+
+    def test_saved_template_is_loaded_and_matched_by_hp_ocr(self):
+        crop = np.zeros((20, 12), dtype=np.uint8)
+        crop[1:4, 1:11] = 255
+        crop[4:19, 8:11] = 255
+
+        with tempfile.TemporaryDirectory() as tmp:
+            pasta = Path(tmp) / "hp_digits"
+            templates = {}
+            with (
+                patch.object(vision, "_HP_DIGITS_DIR", pasta),
+                patch.object(calibrate_hp_digits, "TEMPLATES_DIR", pasta),
+                patch.object(vision, "_HP_DIGIT_TEMPLATES", templates),
+                patch.object(calibrate_hp_digits, "_HP_DIGIT_TEMPLATES", templates),
+            ):
+                path, _ = calibrate_hp_digits.save_template("7", crop)
+                self.assertEqual(path, pasta / "7.png")
+                saved_img = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+                self.assertIsNotNone(saved_img)
+                self.assertEqual(saved_img.shape[0], vision._HP_DIGIT_H)
+                self.assertEqual(calibrate_hp_digits.suggest_digit(crop), "7")
+
+                cv2.imwrite(str(pasta / "7_123456.png"), saved_img)
+                self.assertEqual(calibrate_hp_digits.load_saved_state(), {"7": True})
+
+                templates.clear()
+                vision._load_hp_digit_templates()
+                self.assertEqual(vision._match_hp_digit(crop), "7")
+
+                self.assertTrue(calibrate_hp_digits.delete_template("7"))
+                self.assertFalse(path.exists())
+                self.assertIsNone(calibrate_hp_digits.suggest_digit(crop))
+
+    def test_triangle_extraction_matches_hp_reader_padding_and_mask(self):
+        frame = np.zeros((80, 80, 3), dtype=np.uint8)
+        frame[10:64, 10:64] = (80, 180, 240)
+        # Draw a dark stroke starting at x=14 (inside pad=2, clipped by pad=w//6=9)
+        frame[20:40, 14:22] = (10, 10, 10)
+        tri = vision.Block(
+            x=10,
+            y=10,
+            w=54,
+            h=54,
+            cx=37.0,
+            cy=37.0,
+            block_type=vision.BlockType.TRIANGLE,
+            row_index=5,
+            col_index=1,
+        )
+        with (
+            patch.object(calibrate_hp_digits, "detect_blocks", return_value=[tri]),
+            patch.object(
+                calibrate_hp_digits,
+                "_get_block_text_mask",
+                wraps=vision._get_block_text_mask,
+            ) as mask_spy,
+        ):
+            _, comps = calibrate_hp_digits.extract_components_from_blocks(frame)
+
+        mask_spy.assert_called_once()
+        self.assertTrue(mask_spy.call_args.kwargs.get("is_triangle"))
+        self.assertEqual(len(comps), 1)
+        self.assertEqual(comps[0]["roi_origin"], (2, 2))
+        self.assertEqual(comps[0]["comp_bbox"][2], 8)
