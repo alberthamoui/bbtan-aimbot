@@ -1,15 +1,19 @@
 import csv
+import json
 import random
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import cv2
+import numpy as np
+
 from jogo_local.estado import Bloco, Estado, celulas_de
 from jogo_local.fisica import angulo_aleatorio_pra_cima
 from jogo_local.gerador import Gerador
 from jogo_local.jogo import Jogo
-from tools import estatisticas_fileiras as stats
+from tools import analisar_capturas as ac, estatisticas_fileiras as stats
 
 
 class LocalGameTest(unittest.TestCase):
@@ -35,6 +39,28 @@ class LocalGameTest(unittest.TestCase):
 
 
 class RowStatisticsTest(unittest.TestCase):
+    def test_game_over_capture_is_not_counted_as_a_round(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pasta = Path(tmp)
+            ref = pasta / "referencia"
+            ref.mkdir()
+            regiao = dict(left=0, top=0, width=452, height=578)
+            jogavel, fim = ref / "tela_t001.png", ref / "tela_t002.png"
+            (ref / "regioes.json").write_text(
+                json.dumps({"GAME_REGION": regiao, jogavel.name: regiao, fim.name: regiao}),
+                encoding="utf-8",
+            )
+            cv2.imwrite(str(jogavel), np.zeros((578, 452, 3), dtype=np.uint8))
+            cv2.imwrite(str(fim), np.full((578, 452, 3), 255, dtype=np.uint8))
+            with patch.object(ac, "ler_rodada", side_effect=[1, -1]) as ocr:
+                linhas = ac.analisar_pasta(pasta)
+            self.assertEqual([l["rodada"] for l in linhas], [1])
+            ocr.assert_called_once()
+
+            jogavel.unlink()
+            self.assertEqual(ac.analisar_pasta(pasta), [])
+            self.assertEqual((pasta / "analise_rodadas.csv").read_text(), "")
+
     def test_short_session_does_not_overwrite_statistics(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
