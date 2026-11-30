@@ -217,6 +217,8 @@ def analisar_pasta(pasta: Path) -> list:
         tela = cv2.imread(str(p))
         x0, y0 = g["left"] - r["left"], g["top"] - r["top"]
         board = tela[y0 : y0 + g["height"], x0 : x0 + g["width"]]
+        if v.detect_game_over(board)[0]:
+            continue
         turno = int(re.search(r"t(\d+)\.png", p.name).group(1))
         lida = ler_rodada(tela, x0, y0)
         # A rodada sobe de 1 em 1: leitura fora da sequência (ex: aviso do jogo
@@ -250,9 +252,10 @@ def analisar_pasta(pasta: Path) -> list:
         faixas.append(faixa)
 
     with open(pasta / "analise_rodadas.csv", "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=list(linhas[0].keys()))
-        w.writeheader()
-        w.writerows(linhas)
+        if linhas:
+            w = csv.DictWriter(f, fieldnames=list(linhas[0].keys()))
+            w.writeheader()
+            w.writerows(linhas)
     if faixas:
         while len(faixas) % 3:
             faixas.append(np.zeros_like(faixas[0]))
