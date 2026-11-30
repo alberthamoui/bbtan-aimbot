@@ -232,8 +232,8 @@ class Jogo:
     """
 
     def __init__(self, seed: Optional[int] = None, gerador: Optional[Gerador] = None):
-        self.rng = random.Random(seed)
-        self.gerador = gerador or Gerador(self.rng)
+        self.rng = random.Random(f"rodada:{seed}" if seed is not None else None)
+        self.gerador = gerador or Gerador(random.Random(seed))
         self.rodada: Optional[Rodada] = None
         self.partidas = 0
         self.novo_jogo()
