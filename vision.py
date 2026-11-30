@@ -12,13 +12,14 @@ import time
 
 import cv2
 import numpy as np
-import mss
+# antigo: import mss — a captura passou pro tela.py
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import List, Optional, Tuple
 from pathlib import Path
 
 import config as cfg
+import tela
 
 # ─────────────────────────────────────────────
 # TIPOS DE DADOS
@@ -112,7 +113,8 @@ class GameState:
 # CAPTURA DE TELA
 # ─────────────────────────────────────────────
 
-_sct = mss.mss()  # instância global reutilizável
+# antigo: _sct = mss.mss() (instância global). Toda captura agora passa por
+# tela.capturar(), que o jogo local troca pela imagem que ele desenha.
 
 # ─────────────────────────────────────────────
 # TEMPLATES DE DÍGITOS (carregados uma vez)
@@ -174,6 +176,76 @@ def _match_digit(crop: np.ndarray) -> Optional[str]:
     return notas[0][0]
 
 
+# Exemplos reais dos dígitos do contador, no tamanho nativo (13 px com ESCALA 1).
+# templates/contador/N.png é uma tira com os exemplos do dígito N lado a lado,
+# um por célula de _CONTADOR_CEL px, cortados dos turno_NNN_contador.png dos
+# logs bot_3 a bot_5 e rotulados conferindo cada imagem (sem repetidos).
+# antigo: só templates/digits — UM template por dígito, ampliado pra 28 px e
+# comparado contando pixels iguais (fundo incluso). Acertava 78-84% dos
+# contadores e confundia 5/6 e 3/8, que no tamanho real diferem em 2-3 pixels.
+_CONTADOR_EXEMPLOS: dict = {}  # {dígito: array (n, H, W) bool, já com margem}
+_CONTADOR_H = 13
+_CONTADOR_CEL = 12
+
+
+def _contador_canvas(crop: np.ndarray) -> np.ndarray:
+    """Recorte colado no canto superior esquerdo, com 1 px de margem pra deslocar."""
+    out = np.zeros((_CONTADOR_H + 2, _CONTADOR_CEL + 2), dtype=bool)
+    h, w = min(_CONTADOR_H, crop.shape[0]), min(_CONTADOR_CEL, crop.shape[1])
+    out[1 : 1 + h, 1 : 1 + w] = crop[:h, :w] > 0
+    return out
+
+
+def _load_contador_exemplos():
+    if _CONTADOR_EXEMPLOS:
+        return
+    pasta = Path(__file__).resolve().parent / "templates" / "contador"
+    for p in sorted(pasta.glob("*.png")):
+        if not p.stem.isdigit():
+            continue
+        tira = cv2.imread(str(p), cv2.IMREAD_GRAYSCALE)
+        if tira is None:
+            continue
+        exemplos = []
+        for x0 in range(0, tira.shape[1], _CONTADOR_CEL):
+            cel = tira[:, x0 : x0 + _CONTADOR_CEL] > 127
+            ys, xs = np.nonzero(cel)
+            if len(xs):
+                exemplos.append(_contador_canvas(cel[ys.min() : ys.max() + 1, xs.min() : xs.max() + 1]))
+        if exemplos:
+            _CONTADOR_EXEMPLOS[p.stem] = np.array(exemplos)
+
+
+def _rank_contador(crop: np.ndarray) -> List[Tuple[str, float]]:
+    """
+    [(dígito, nota)] do mais parecido ao menos, comparando o recorte com CADA
+    exemplo de templates/contador (vizinho mais próximo, deslocando ±1 px).
+    nota = 1 - pixels diferentes / (acesos no recorte + acesos no exemplo):
+    1 = idêntico. Exemplos em vez de um template médio porque o antialiasing
+    muda de uma ocorrência pra outra (traço de 1 ou 2 px) e a média ficava
+    no meio do caminho entre 0, 8 e 9.
+    """
+    if not _CONTADOR_EXEMPLOS:
+        return []
+    if crop.shape[0] != _CONTADOR_H:  # outra ESCALA: leva o recorte pra altura dos exemplos
+        w = max(1, round(crop.shape[1] * _CONTADOR_H / crop.shape[0]))
+        crop = cv2.resize(crop, (w, _CONTADOR_H), interpolation=cv2.INTER_NEAREST)
+    a = _contador_canvas(crop)
+    n_a = int(a.sum())
+    notas = []
+    for digit, ex in _CONTADOR_EXEMPLOS.items():
+        n_ex = ex.sum(axis=(1, 2))
+        melhor = 0.0
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                s = np.roll(np.roll(ex, dy, axis=1), dx, axis=2)
+                dif = (s ^ a).sum(axis=(1, 2)) / np.maximum(1, n_ex + n_a)
+                melhor = max(melhor, 1.0 - float(dif.min()))
+        notas.append((digit, melhor))
+    notas.sort(key=lambda dn: -dn[1])
+    return notas
+
+
 # Leituras alternativas do último contador lido: [(valor, nota)], a melhor
 # primeiro, e depois trocando UM dígito pelo 2o candidato dele. O main usa pra
 # escolher um valor coerente com o turno anterior (escolher_contagem).
@@ -186,14 +258,19 @@ _TROCAS_OCR = {frozenset(p) for p in ("38", "56", "10", "93", "86", "32", "89", 
 
 
 def _troca_conhecida(lido: int, minimo: int, maximo: int) -> bool:
-    """True se `lido` é algum valor da faixa com UM dígito trocado por um par de _TROCAS_OCR."""
+    """
+    True se `lido` é algum valor da faixa com dígitos trocados, todos por pares
+    de _TROCAS_OCR. antigo: só UM dígito trocado — no logs/bot_3 o 35 lido como
+    86 (3/8 e 5/6) passou como "referência errada" e o bot jogou 5 turnos com 86 bolas.
+    """
     s = str(lido)
     for v in range(minimo, maximo + 1):
         t = str(v)
         if len(t) != len(s):
             continue
         dif = [(a, b) for a, b in zip(s, t) if a != b]
-        if len(dif) == 1 and frozenset(dif[0]) in _TROCAS_OCR:
+        # antigo: if len(dif) == 1 and frozenset(dif[0]) in _TROCAS_OCR:
+        if dif and all(frozenset(d) in _TROCAS_OCR for d in dif):
             return True
     return False
 
@@ -223,30 +300,34 @@ def escolher_contagem(
         and fora_anterior is not None
         and abs(lido - fora_anterior) <= (maximo - minimo) + 1
         and len(str(lido)) == len(str(minimo))
-        and not _troca_conhecida(lido, minimo, maximo)
+        # antigo: _troca_conhecida(lido, minimo, maximo) — bola extra coletada e
+        # não vista põe o real acima da faixa, então a troca é testada com folga
+        and not _troca_conhecida(lido, minimo, maximo + cfg.CONTADOR_FOLGA)
     ):
         return lido, f"aceitou {lido}: repetiu fora da faixa, a referencia {minimo} estava errada"
     for valor, _nota in candidatos:
         if minimo <= valor <= maximo:
             motivo = "" if valor == lido else f"trocou digito ({lido} -> {valor})"
             return valor, motivo
+    # Pouco acima da faixa e sem ser troca conhecida: a referência ficou pra trás
+    # (no logs/bot_4 um contador ilegível fez o bot usar 42 com 43 bolas, e os 44,
+    # 45, 46 lidos certos foram recusados por 4 turnos). antigo: caía no esperado.
+    if (
+        lido is not None
+        and maximo < lido <= maximo + cfg.CONTADOR_FOLGA
+        and not _troca_conhecida(lido, minimo, maximo)
+    ):
+        return lido, f"aceitou {lido}: ate {cfg.CONTADOR_FOLGA} acima de [{minimo}, {maximo}] e nao e troca de digito"
     return esperado, f"leu {lido}, fora de [{minimo}, {maximo}]; usando o esperado {esperado}"
 
 
-def read_ball_count_template() -> int:
+def _digitos_contador(img_bgr: np.ndarray) -> List[np.ndarray]:
     """
-    Lê o número de bolas na região BALL_COUNT_REGION ("x14" -> 14). Também
-    preenche CONTADOR_CANDIDATOS com as leituras alternativas.
+    Máscaras binárias dos dígitos do contador ("x14" -> [máscara do 1, do 4]),
+    da esquerda pra direita, a partir da imagem de BALL_COUNT_REGION. Separado
+    da captura pra rodar offline nas imagens turno_NNN_contador.png dos logs.
     """
-    _load_digit_templates()
-    CONTADOR_CANDIDATOS.clear()
-    if not _DIGIT_TEMPLATES:
-        return 0
-
-    bx, by, bw, bh = cfg.BALL_COUNT_REGION
-    mon = {"top": by, "left": bx, "width": bw, "height": bh}
-    img = np.array(_sct.grab(mon), dtype=np.uint8)[:, :, :3]
-    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+    hsv = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2HSV)
     mask = cv2.inRange(hsv, cfg.BALL_COUNT_HSV_LOW, cfg.BALL_COUNT_HSV_HIGH)
 
     kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (2, 2))
@@ -265,16 +346,32 @@ def read_ball_count_template() -> int:
 
     components.sort(key=lambda c: c[0])
 
-    if not components:
-        return 0
-
     # Pula o primeiro componente (o "x" do prefixo)
-    digit_components = components[1:]
+    return [crop for _, crop in components[1:]]
+
+
+def ler_contador(img_bgr: np.ndarray) -> int:
+    """
+    Lê o número de bolas na imagem de BALL_COUNT_REGION ("x14" -> 14). Também
+    preenche CONTADOR_CANDIDATOS com as leituras alternativas. 0 = não leu.
+    """
+    CONTADOR_CANDIDATOS.clear()
+    _load_contador_exemplos()
+    rank = _rank_contador
+    if not _CONTADOR_EXEMPLOS:
+        # sem templates/contador: volta pro template único de 28 px
+        _load_digit_templates()
+        rank = _rank_digit
+        if not _DIGIT_TEMPLATES:
+            return 0
+
+    digit_components = _digitos_contador(img_bgr)
     if not digit_components:
         return 0
 
     # Mesmo corte de _match_digit: abaixo de 0.6 o componente não conta como dígito
-    ranks = [r for r in (_rank_digit(crop) for _, crop in digit_components) if r and r[0][1] >= 0.6]
+    # antigo: _rank_digit(crop) sempre
+    ranks = [r for r in (rank(crop) for crop in digit_components) if r and r[0][1] >= 0.6]
     if not ranks:
         return 0
 
@@ -289,14 +386,20 @@ def read_ball_count_template() -> int:
     return int(melhor)
 
 
+def read_ball_count_template() -> int:
+    """Captura BALL_COUNT_REGION e lê o contador (ler_contador)."""
+    bx, by, bw, bh = cfg.BALL_COUNT_REGION
+    mon = {"top": by, "left": bx, "width": bw, "height": bh}
+    img = tela.capturar(mon)  # antigo: np.array(_sct.grab(mon), dtype=np.uint8)[:, :, :3]
+    return ler_contador(img)
+
+
 def capture_screen() -> np.ndarray:
     """Captura a região do jogo e retorna como array BGR (OpenCV)."""
     rx, ry, rw, rh = cfg.GAME_REGION
     monitor = {"top": ry, "left": rx, "width": rw, "height": rh}
-    raw = _sct.grab(monitor)
-    # mss retorna BGRA, converter para BGR
-    frame = np.array(raw, dtype=np.uint8)[:, :, :3]
-    return frame
+    # antigo: np.array(_sct.grab(monitor), dtype=np.uint8)[:, :, :3] (BGRA -> BGR)
+    return tela.capturar(monitor)
 
 
 def esperar_tabuleiro_parado(
@@ -571,6 +674,28 @@ def ajustar_hp(blocks: List["Block"], anterior: dict) -> List[str]:
     return msgs
 
 
+def _na_linha_do_numero(components: list, altura_roi: int) -> list:
+    """
+    Fica só com os componentes na mesma linha do número de HP. O jogo desenha
+    o HP centralizado no bloco: a referência é o componente com o centro
+    vertical mais perto do centro da ROI, e fica quem tem >= 50% da própria
+    altura dentro da faixa vertical dela.
+
+    Tira o contorno do "mini bloco" do canto superior direito do bloco divisor
+    (no logs/bot_3, 102 era lido como 1320/1020 e 32 como 320), que fica acima
+    da linha dos dígitos. Componentes: (x, crop, y, altura).
+    """
+    meio = altura_roi / 2
+    _, _, ry, rh = min(components, key=lambda c: abs(c[2] + c[3] / 2 - meio))
+    linha = []
+    for c in components:
+        _, _, y, h = c
+        sobra = min(y + h, ry + rh) - max(y, ry)
+        if sobra >= 0.5 * h:
+            linha.append(c)
+    return linha
+
+
 def _read_hp(
     frame_bgr: np.ndarray,
     x: int,
@@ -644,14 +769,17 @@ def _read_hp(
         if ca < min_area or ch < 4:
             continue
         crop = text_mask[cy : cy + ch, cx : cx + cw]
-        components.append((cx, crop))
+        components.append((cx, crop, cy, ch))
 
     if not components:
         return HP_DESCONHECIDO, text_mask
 
+    if not is_triangle:
+        components = _na_linha_do_numero(components, text_mask.shape[0])
+
     components.sort(key=lambda c: c[0])
     digits_str = ""
-    for _, crop in components:
+    for _, crop, _, _ in components:
         # CORREÇÃO 2: Usa a função de match correta para o tamanho do HP (20px)
         d = _match_hp_digit(crop)
         if d is not None:
@@ -1744,7 +1872,7 @@ def detect_round_end() -> bool:
     hits = 0
     for rx, ry, rw, rh in cfg.ROUND_END_REGIONS:
         mon = {"top": ry, "left": rx, "width": rw, "height": rh}
-        img = np.array(_sct.grab(mon), dtype=np.uint8)[:, :, :3]
+        img = tela.capturar(mon)  # antigo: _sct.grab
         hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
         mask = cv2.inRange(hsv, cfg.ROUND_END_HSV_LOW, cfg.ROUND_END_HSV_HIGH)
         if np.count_nonzero(mask) > mask.size * 0.1:
@@ -1759,7 +1887,7 @@ def detect_retrieve_button() -> bool:
     """
     rx, ry, rw, rh = cfg.RETRIEVE_BUTTON_REGION
     mon = {"top": ry, "left": rx, "width": rw, "height": rh}
-    img = np.array(_sct.grab(mon), dtype=np.uint8)[:, :, :3]
+    img = tela.capturar(mon)  # antigo: _sct.grab
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
     mask = cv2.inRange(hsv, cfg.RETRIEVE_HSV_LOW, cfg.RETRIEVE_HSV_HIGH)
     return np.count_nonzero(mask) >= mask.size * cfg.RETRIEVE_MIN_FILL

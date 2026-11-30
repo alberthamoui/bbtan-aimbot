@@ -1,0 +1,121 @@
+import csv
+import io
+import json
+import random
+import tempfile
+import unittest
+from contextlib import redirect_stderr
+from pathlib import Path
+from unittest.mock import patch
+
+import cv2
+import numpy as np
+
+from jogo_local.estado import Bloco, Estado, celulas_de
+from jogo_local.fisica import angulo_aleatorio_pra_cima
+from jogo_local.gerador import Gerador
+from jogo_local.jogo import Jogo
+from tools import analisar_capturas as ac, estatisticas_fileiras as stats
+from tools import capturar_jogo as captura
+from tools import validar_desenho_local as validacao
+
+
+class LocalGameTest(unittest.TestCase):
+    def test_new_row_avoids_surviving_large_blocks(self):
+        for colunas in ((0,), (0, 2, 4)):
+            with self.subTest(colunas=colunas):
+                est = Estado(rodada=50, blocos=[Bloco(c, 1, "2x2") for c in colunas])
+                Gerador(random.Random(0)).nova_fileira(est)
+
+                celulas = [c for b in est.blocos for c in celulas_de(b)]
+                celulas += [(p.coluna, p.fileira) for p in est.powerups]
+                self.assertEqual(len(celulas), len(set(celulas)))
+                self.assertEqual(sum(p.tipo == "+" for p in est.powerups), 1)
+
+    def test_gameplay_randomness_does_not_change_seeded_rows(self):
+        a, b = Jogo(seed=0), Jogo(seed=0)
+        self.assertEqual(a.est, b.est)
+        b.disparar(90)
+        angulo_aleatorio_pra_cima(b.rodada.rng)
+        a.novo_jogo()
+        b.novo_jogo()
+        self.assertEqual(a.est, b.est)
+
+    def test_occupied_cells_do_not_change_subsequent_seeded_rows(self):
+        livre, ocupado = (Gerador(random.Random(0)) for _ in range(2))
+        livre.nova_fileira(Estado(rodada=50))
+        ocupado.nova_fileira(Estado(rodada=50, blocos=[Bloco(c, 1, "2x2") for c in (0, 2, 4)]))
+
+        for rodada in range(51, 71):
+            a, b = Estado(rodada=rodada), Estado(rodada=rodada)
+            livre.nova_fileira(a)
+            ocupado.nova_fileira(b)
+            self.assertEqual(a, b, f"rodada {rodada}")
+
+
+class RowStatisticsTest(unittest.TestCase):
+    def test_game_over_capture_is_not_counted_as_a_round(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pasta = Path(tmp)
+            ref = pasta / "referencia"
+            ref.mkdir()
+            regiao = dict(left=0, top=0, width=452, height=578)
+            jogavel, fim = ref / "tela_t001.png", ref / "tela_t002.png"
+            (ref / "regioes.json").write_text(
+                json.dumps({"GAME_REGION": regiao, jogavel.name: regiao, fim.name: regiao}),
+                encoding="utf-8",
+            )
+            cv2.imwrite(str(jogavel), np.zeros((578, 452, 3), dtype=np.uint8))
+            cv2.imwrite(str(fim), np.full((578, 452, 3), 255, dtype=np.uint8))
+            with patch.object(ac, "ler_rodada", side_effect=[1, -1]) as ocr:
+                linhas = ac.analisar_pasta(pasta)
+            self.assertEqual([l["rodada"] for l in linhas], [1])
+            ocr.assert_called_once()
+
+            jogavel.unlink()
+            self.assertEqual(ac.analisar_pasta(pasta), [])
+            self.assertEqual((pasta / "analise_rodadas.csv").read_text(), "")
+
+    def test_short_session_does_not_overwrite_statistics(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            captura = root / "logs" / "captura_analise_1"
+            captura.mkdir(parents=True)
+            with (captura / "analise_rodadas.csv").open("w", newline="") as arq:
+                csv.writer(arq).writerows([["rodada", "novos", "pu_novos"], [1, "[]", "[]"]])
+            saida = root / "fileiras.json"
+            saida.write_text("dados anteriores", encoding="utf-8")
+            with patch.multiple(stats, RAIZ=root, SAIDA=saida):
+                with self.assertRaisesRegex(SystemExit, "fileiras.json preservado"):
+                    stats.main()
+            self.assertEqual(saida.read_text(encoding="utf-8"), "dados anteriores")
+
+
+class CaptureAlignmentTest(unittest.TestCase):
+    def test_board_only_capture_is_aligned_to_reference_margins(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "tela_t001.png"
+            w, h = validacao.GW, validacao.GH
+            x, y = validacao.BX, validacao.BY
+            frame = np.zeros((h, w, 3), dtype=np.uint8)
+            frame[0, 0], frame[-1, -1] = (10, 20, 30), (40, 50, 60)
+            cv2.imwrite(str(path), frame)
+            regiao = dict(left=1, top=2, width=w, height=h)
+            path.with_name("regioes.json").write_text(
+                json.dumps({"GAME_REGION": regiao, path.name: regiao}), encoding="utf-8"
+            )
+            img = validacao.ler_captura(path)
+            np.testing.assert_array_equal(img[y : y + h, x : x + w], frame)
+
+    def test_manual_capture_reports_windows_requirement_before_creating_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            destino = Path(tmp) / "capturas"
+            erro = io.StringIO()
+            with (patch.object(captura, "PASTA_BASE", destino),
+                  patch.object(captura.sys, "argv", ["capturar_jogo.py"]),
+                  patch.object(captura.sys, "platform", "linux"),
+                  redirect_stderr(erro), self.assertRaises(SystemExit) as saida):
+                captura.main()
+            self.assertEqual(saida.exception.code, 2)
+            self.assertIn("requer Windows", erro.getvalue())
+            self.assertFalse(destino.exists())

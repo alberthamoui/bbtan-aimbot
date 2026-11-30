@@ -11,13 +11,9 @@ polling de vision.detect_round_end().
 
 import math
 import time
-import pyautogui
 
 import config as cfg
-
-# Segurança do PyAutoGUI
-pyautogui.FAILSAFE = True  # mova o mouse pro canto superior esquerdo pra abortar
-pyautogui.PAUSE = 0.05  # pausa mínima entre ações
+import tela
 
 
 def angle_to_screen_coords(
@@ -55,36 +51,64 @@ def angle_to_screen_coords(
     return (abs_ball_x, abs_ball_y, target_x, target_y)
 
 
+def _vies(comandado: float) -> float:
+    """Viés (real - comandado) interpolado de cfg.ANGLE_BIAS_TABELA."""
+    tabela = cfg.ANGLE_BIAS_TABELA
+    if comandado <= tabela[0][0]:
+        return tabela[0][1]
+    for (a0, b0), (a1, b1) in zip(tabela, tabela[1:]):
+        if comandado <= a1:
+            return b0 + (b1 - b0) * (comandado - a0) / (a1 - a0)
+    return tabela[-1][1]
+
+
+def angulo_compensado(angle_deg: float) -> float:
+    """
+    Ângulo em que mirar pra bola sair em `angle_deg`: o comandado c com
+    c + viés(c) = angle_deg. A tabela é por ângulo comandado, então resolve por
+    ponto fixo (c = alvo - viés(c)); 3 passadas bastam, o viés quase não muda
+    em 2 graus.
+    """
+    # antigo: angle_deg - ANGLE_BIAS_DIREITA (< 90) / - ANGLE_BIAS_ESQUERDA (> 90)
+    c = angle_deg
+    for _ in range(3):
+        c = angle_deg - _vies(c)
+    return c
+
+
 def execute_shot_swipe(ball_x: float, ball_y: float, angle_deg: float):
     """
     Método 2: Swipe/drag da bola até o ponto alvo.
     Este é o método mais confiável para a maioria dos emuladores.
     """
-    sx, sy, tx, ty = angle_to_screen_coords(ball_x, ball_y, angle_deg)
+    # antigo: angle_to_screen_coords(ball_x, ball_y, angle_deg) — sem compensar o viés
+    sx, sy, tx, ty = angle_to_screen_coords(ball_x, ball_y, angulo_compensado(angle_deg))
 
-    # Move para a posição da bola
-    pyautogui.moveTo(int(sx), int(sy), duration=0.05)
+    # Move para a posição da bola (antigo: pyautogui.moveTo / pyautogui.drag
+    # direto; agora pelo tela.py, que o jogo local troca)
+    tela.mover(int(sx), int(sy), duracao=0.05)
     time.sleep(0.05)
 
     # Arrasta na direção do disparo
-    pyautogui.drag(
-        int(tx - sx),
-        int(ty - sy),
-        duration=cfg.DRAG_DURATION,
-        button="left",
-    )
+    tela.arrastar(int(tx - sx), int(ty - sy), duracao=cfg.DRAG_DURATION)
+
+
+def click_acelerar():
+    """Clica no botão de acelerar, sem esperar (o modo --referencia controla o atraso)."""
+    tela.clicar(cfg.SPEED_UP_X, cfg.SPEED_UP_Y)  # antigo: pyautogui.click
 
 
 def speed_up_click():
     """Clica no botão de acelerar o jogo após o disparo."""
     time.sleep(cfg.SPEED_UP_DELAY)
-    pyautogui.click(cfg.SPEED_UP_X, cfg.SPEED_UP_Y)
+    # antigo: pyautogui.click(cfg.SPEED_UP_X, cfg.SPEED_UP_Y)
+    click_acelerar()
 
 
 def click_retrieve_button():
     """Clica no botão retrieve pra recolher as bolas e encerrar a rodada."""
     # antigo: centro de RETRIEVE_BUTTON_REGION (1577, 966)
-    pyautogui.click(*cfg.RETRIEVE_CLICK)
+    tela.clicar(*cfg.RETRIEVE_CLICK)  # antigo: pyautogui.click
 
 
 # Alias padrão — troque conforme o que funcionar no seu emulador
