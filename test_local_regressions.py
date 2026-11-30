@@ -41,6 +41,17 @@ class LocalGameTest(unittest.TestCase):
         b.novo_jogo()
         self.assertEqual(a.est, b.est)
 
+    def test_occupied_cells_do_not_change_subsequent_seeded_rows(self):
+        livre, ocupado = (Gerador(random.Random(0)) for _ in range(2))
+        livre.nova_fileira(Estado(rodada=50))
+        ocupado.nova_fileira(Estado(rodada=50, blocos=[Bloco(c, 1, "2x2") for c in (0, 2, 4)]))
+
+        for rodada in range(51, 71):
+            a, b = Estado(rodada=rodada), Estado(rodada=rodada)
+            livre.nova_fileira(a)
+            ocupado.nova_fileira(b)
+            self.assertEqual(a, b, f"rodada {rodada}")
+
 
 class RowStatisticsTest(unittest.TestCase):
     def test_game_over_capture_is_not_counted_as_a_round(self):

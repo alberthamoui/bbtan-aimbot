@@ -51,22 +51,39 @@ class Gerador:
 
     def nova_fileira(self, est: Estado) -> None:
         """Põe a fileira da rodada est.rodada na fileira 1 (e 0, pro 2x2)."""
+        nova = Estado(rodada=est.rodada)
+        self._sortear_fileira(nova)
+
+        ocupadas = {cel for b in est.blocos for cel in celulas_de(b)}
+        ocupadas.update((p.coluna, p.fileira) for p in est.powerups)
+        mais, *extras = nova.powerups
+        if (mais.coluna, 1) in ocupadas:
+            livres = [c for c in range(geo.COLUNAS) if (c, 1) not in ocupadas]
+            if not livres:
+                return
+            sorteadas = {cel for b in nova.blocos for cel in celulas_de(b)}
+            sorteadas.update((p.coluna, p.fileira) for p in extras)
+            mais.coluna = min(livres, key=lambda c: ((c, 1) in sorteadas, abs(c - mais.coluna)))
+        ocupadas.add((mais.coluna, mais.fileira))
+        bloqueados = [b for b in nova.blocos if ocupadas.intersection(celulas_de(b))]
+        correntes = {b.corrente for b in bloqueados if b.corrente is not None}
+        est.blocos.extend(b for b in nova.blocos if b not in bloqueados and b.corrente not in correntes)
+        est.powerups.append(mais)
+        est.powerups.extend(p for p in extras if (p.coluna, p.fileira) not in ocupadas)
+
+    def _sortear_fileira(self, est: Estado) -> None:
         n_rod = est.rodada
         fx = self.faixa(n_rod)
         livres = list(range(geo.COLUNAS))
         self.rng.shuffle(livres)
-        ocupadas = {c for b in est.blocos for c, f in celulas_de(b) if f == 1}
-        livres = [c for c in livres if c not in ocupadas]
-        if not livres:
-            return
         extra = None
-        if self.rng.random() < fx["com_extra"] / max(1, fx["linhas"]) and len(livres) > 1:
+        if self.rng.random() < fx["com_extra"] / max(1, fx["linhas"]):
             pus = {k: v for k, v in (fx["extras"] or self.dados["faixas"][-1]["extras"]).items() if self._pode("pu " + k, n_rod)}
             if pus:
                 extra = self._sortear(pus)
         reservar = 1 + (extra is not None)  # o "+" e o extra precisam de coluna
         n = int(self._sortear(fx["n_blocos"]))
-        n = min(n, len(livres) - reservar)
+        n = min(n, geo.COLUNAS - reservar)
         tipos = {k: v for k, v in fx["tipos"].items() if self._pode(k, n_rod)}
         colocados = 0
         while colocados < n and len(livres) > reservar:
