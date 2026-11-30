@@ -17,6 +17,7 @@ Por padrão o bloco é pintado com a cor real medida (isola geometria e texto);
 """
 
 import argparse
+import json
 import re
 import sys
 from pathlib import Path
@@ -30,13 +31,31 @@ import numpy as np
 import config as cfg
 import vision as v
 import analisar_capturas as ac
-from capturar_jogo import MARGEM_CIMA, MARGEM_X
+from capturar_jogo import MARGEM_BAIXO, MARGEM_CIMA, MARGEM_X
 from jogo_local import geometria as geo
 from jogo_local.desenho import Desenhista
 from jogo_local.estado import Bloco, Estado, PowerUp
 
 BX, BY = cfg.px(MARGEM_X), cfg.px(MARGEM_CIMA)
 GW, GH = cfg.GAME_REGION[2], cfg.GAME_REGION[3]
+
+
+def ler_captura(caminho: Path) -> np.ndarray:
+    """Alinha a captura com as margens do desenho mesmo quando foram cortadas."""
+    tela = cv2.imread(str(caminho))
+    metadados = caminho.parent / "regioes.json"
+    if not metadados.is_file():
+        return tela
+    regioes = json.loads(metadados.read_text(encoding="utf-8"))
+    regiao = regioes.get(caminho.name)
+    if regiao is None:
+        return tela
+    g = regioes["GAME_REGION"]
+    dx = BX - (g["left"] - regiao["left"])
+    dy = BY - (g["top"] - regiao["top"])
+    tamanho = (GW + 2 * BX, BY + cfg.px(MARGEM_BAIXO))
+    return cv2.warpAffine(tela, np.float32([[1, 0, dx], [0, 1, dy]]), tamanho,
+                          flags=cv2.INTER_NEAREST)
 
 
 def ler_log(pasta: Path):
@@ -122,7 +141,7 @@ def main():
     telas = sorted((pasta / "referencia").glob("tela_t*.png"))
     for p in telas:
         t = int(re.search(r"t(\d+)\.png", p.name).group(1))
-        real = cv2.imread(str(p))
+        real = ler_captura(p)
         est = estado_da_captura(real, t, bolas.get(t, 226), cont.get(t, t), cor_real=not args.cor_modelo)
         img = des.desenhar(est)
         difs.append(np.abs(img[BY : BY + GH, BX : BX + GW].astype(int) - real[BY : BY + GH, BX : BX + GW].astype(int)).mean())

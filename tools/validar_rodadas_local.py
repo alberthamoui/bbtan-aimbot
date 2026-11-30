@@ -24,14 +24,13 @@ from pathlib import Path
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 sys.path.append(str(Path(__file__).resolve().parent))
 
-import cv2
 import numpy as np
 
 import config as cfg
 import analisar_capturas as ac
 import medir_rajadas as mr
 from ler_hp_exato import ler_hp
-from validar_desenho_local import estado_da_captura, ler_log
+from validar_desenho_local import estado_da_captura, ler_captura, ler_log
 from validar_fisica_local import TESTE_DESDE, tela_antes
 from jogo_local.jogo import Rodada
 
@@ -39,7 +38,7 @@ from jogo_local.jogo import Rodada
 def tela_depois(rajada: Path):
     t = mr.turno_de(rajada) + 1
     q = [p for p in rajada.parent.glob(f"tela_*t{t:03d}.png") if "rajada" not in p.name]
-    return cv2.imread(str(q[0])) if q else None
+    return ler_captura(q[0]) if q else None
 
 
 def blocos_lidos(tela, rodada):
