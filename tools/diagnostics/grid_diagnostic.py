@@ -8,18 +8,16 @@ Captura 1 frame, desenha por cima:
   4. Blocos detectados por detect_blocks() com bbox real e label "hp=X L{7-ri}C{ci}"
   5. Fileira 0 (row_index=0, mais baixa/perigosa) destacada em cor distinta
 
-Salva em tools/grid_diagnostic.png e abre janela cv2.
+Uso: python -m tools.diagnostics.grid_diagnostic
+Salva em tools/diagnostics/grid_diagnostic.png e abre janela cv2.
 Objetivo: confirmar visualmente se a fileira 0 esta coberta pela grade
 e se detect_blocks() encontra os blocos que estao la.
 """
 
-import sys
 from pathlib import Path
 
 import cv2
 import numpy as np
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import config as cfg
 from vision import capture_screen, detect_blocks

@@ -12,7 +12,7 @@ class HeadlessSmokeTest(unittest.TestCase):
         env = os.environ.copy()
         env.pop("DISPLAY", None)
         env.pop("WAYLAND_DISPLAY", None)
-        env["PYTHONPATH"] = str(Path(__file__).resolve().parent)
+        env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
         with tempfile.TemporaryDirectory() as workdir:
             result = subprocess.run(
                 [
@@ -40,7 +40,7 @@ class HeadlessSmokeTest(unittest.TestCase):
         env = os.environ.copy()
         env.pop("DISPLAY", None)
         env.pop("WAYLAND_DISPLAY", None)
-        env["PYTHONPATH"] = str(Path(__file__).resolve().parent)
+        env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
         script = textwrap.dedent("""
             from pathlib import Path
             import re

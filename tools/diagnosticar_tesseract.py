@@ -1,6 +1,6 @@
 """
-test_tesseract.py — Verifica se o Tesseract está instalado e funcionando.
-Uso: python tools/test_tesseract.py
+diagnosticar_tesseract.py — Verifica se o Tesseract está instalado e funcionando.
+Uso: python tools/diagnosticar_tesseract.py
 """
 
 import os
